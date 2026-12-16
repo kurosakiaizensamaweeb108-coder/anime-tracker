@@ -1133,4 +1133,568 @@ function showToast(message) {
 function updateStats() {
     const total = animeCollection.length;
 
-    const e
+    const episodes = animeCollection.reduce(
+        (sum, anime) => sum + anime.episodes,
+        0
+    );
+
+    const completed = animeCollection.filter(
+        anime => anime.status === "Completed"
+    ).length;
+
+    document.getElementById("totalStat").textContent = total;
+    document.getElementById("episodesStat").textContent = episodes;
+    document.getElementById("completedStat").textContent = completed;
+}
+
+/* ==========================================
+   RENDERING
+========================================== */
+
+function createElement(tag, className, text) {
+    const element = document.createElement(tag);
+
+    if (className) element.className = className;
+
+    if (text !== undefined) {
+        element.textContent = text;
+    }
+
+    return element;
+}
+
+function createAnimeCard(anime) {
+    const card = createElement("article", "anime-card");
+
+    const poster = createElement("div", "poster", "✦");
+    poster.setAttribute("aria-hidden", "true");
+
+    const content = createElement("div", "card-content");
+
+    const top = createElement("div", "card-top");
+
+    const title = createElement("div", "anime-title", anime.title);
+
+    const status = createElement(
+        "span",
+        "status-pill " + anime.status.replaceAll(" ", "-"),
+        anime.status
+    );
+
+    top.append(title, status);
+
+    const rating = createElement("div", "rating");
+
+    rating.textContent = "★".repeat(anime.rating) +
+        "☆".repeat(5 - anime.rating);
+
+    const ratingLabel = createElement(
+        "small",
+        "",
+        anime.rating ? anime.rating + "/5" : "Not rated"
+    );
+
+    rating.appendChild(ratingLabel);
+
+    const episodeText = anime.totalEpisodes
+        ? `${anime.episodes} / ${anime.totalEpisodes} episodes`
+        : `${anime.episodes} episodes watched`;
+
+    const episodeInfo = createElement(
+        "div",
+        "episode-info",
+        episodeText
+    );
+
+    const progress = createElement("div", "progress");
+    const progressBar = createElement("div");
+
+    let percentage = anime.totalEpisodes
+        ? (anime.episodes / anime.totalEpisodes) * 100
+        : 0;
+
+    progressBar.style.width = Math.min(100, percentage) + "%";
+    progress.appendChild(progressBar);
+
+    const actions = createElement("div", "card-actions");
+
+    const episodeBtn = createElement(
+        "button",
+        "action-btn primary",
+        "+1 Episode"
+    );
+
+    episodeBtn.type = "button";
+
+    episodeBtn.disabled = anime.totalEpisodes !== null &&
+        anime.episodes >= anime.totalEpisodes;
+
+    episodeBtn.setAttribute(
+        "aria-label",
+        "Add one episode to " + anime.title
+    );
+
+    episodeBtn.addEventListener("click", () => {
+        incrementEpisode(anime.id);
+    });
+
+    const editBtn = createElement(
+        "button",
+        "action-btn",
+        "Edit"
+    );
+
+    editBtn.type = "button";
+
+    editBtn.addEventListener("click", () => {
+        editAnime(anime.id);
+    });
+
+    const deleteBtn = createElement(
+        "button",
+        "action-btn danger",
+        "Delete"
+    );
+
+    deleteBtn.type = "button";
+
+    deleteBtn.addEventListener("click", () => {
+        deleteAnime(anime.id);
+    });
+
+    actions.append(episodeBtn, editBtn, deleteBtn);
+
+    content.append(top, rating, episodeInfo, progress, actions);
+
+    card.append(poster, content);
+
+    return card;
+}
+
+function render() {
+    updateStats();
+
+    animeList.replaceChildren();
+
+    const query = sanitizeText(searchInput.value).toLowerCase();
+
+    const filtered = animeCollection.filter(anime => {
+        const matchesTab = activeTab === "All" ||
+            anime.status === activeTab;
+
+        const matchesSearch = anime.title
+            .toLowerCase()
+            .includes(query);
+
+        return matchesTab && matchesSearch;
+    });
+
+    document.getElementById("listHeading").textContent =
+        activeTab === "All"
+            ? "Your Collection"
+            : activeTab;
+
+    document.getElementById("listCount").textContent =
+        filtered.length + (filtered.length === 1 ? " anime" : " anime");
+
+    if (filtered.length === 0) {
+        const empty = createElement("div", "empty");
+
+        const icon = createElement("div", "empty-icon", "🌙");
+
+        const heading = createElement(
+            "h3",
+            "",
+            query ? "No results found" : "Your story starts here"
+        );
+
+        const description = createElement(
+            "p",
+            "",
+            query
+                ? "Try another anime title."
+                : "Add an anime to build your personal collection."
+        );
+
+        empty.append(icon, heading, description);
+
+        animeList.appendChild(empty);
+
+        return;
+    }
+
+    const fragment = document.createDocumentFragment();
+
+    filtered.forEach(anime => {
+        fragment.appendChild(createAnimeCard(anime));
+    });
+
+    animeList.appendChild(fragment);
+}
+
+/* ==========================================
+   ANIME CRUD OPERATIONS
+========================================== */
+
+function incrementEpisode(id) {
+    const anime = animeCollection.find(item => item.id === id);
+
+    if (!anime) return;
+
+    if (anime.totalEpisodes !== null &&
+        anime.episodes >= anime.totalEpisodes) {
+        showToast("All episodes have been watched!");
+        return;
+    }
+
+    anime.episodes++;
+
+    if (anime.totalEpisodes !== null &&
+        anime.episodes >= anime.totalEpisodes) {
+        anime.status = "Completed";
+        showToast("Anime completed! 🎉");
+    } else {
+        showToast("+1 episode recorded!");
+    }
+
+    if (saveData()) render();
+}
+
+function deleteAnime(id) {
+    const anime = animeCollection.find(item => item.id === id);
+
+    if (!anime) return;
+
+    const confirmed = window.confirm(
+        `Delete "${anime.title}" from your watchlist?`
+    );
+
+    if (!confirmed) return;
+
+    const previous = animeCollection;
+
+    animeCollection = animeCollection.filter(
+        item => item.id !== id
+    );
+
+    if (saveData()) {
+        render();
+        showToast("Anime deleted.");
+    } else {
+        animeCollection = previous;
+        render();
+    }
+}
+
+/* ==========================================
+   FORM MANAGEMENT
+========================================== */
+
+function updateRatingPicker() {
+    document.querySelectorAll(".star-btn").forEach(button => {
+        const value = Number(button.dataset.rating);
+
+        button.classList.toggle(
+            "selected",
+            value <= selectedRating
+        );
+
+        button.setAttribute(
+            "aria-pressed",
+            value <= selectedRating ? "true" : "false"
+        );
+    });
+}
+
+function openAddDialog() {
+    editingId = null;
+    selectedRating = 0;
+
+    animeForm.reset();
+
+    document.getElementById("modalTitle").textContent = "Add Anime";
+    document.getElementById("episodeCount").value = 0;
+    document.getElementById("animeStatus").value = "Watching";
+
+    updateRatingPicker();
+
+    animeDialog.showModal();
+
+    document.getElementById("animeName").focus();
+}
+
+function editAnime(id) {
+    const anime = animeCollection.find(item => item.id === id);
+
+    if (!anime) return;
+
+    editingId = id;
+    selectedRating = anime.rating;
+
+    document.getElementById("modalTitle").textContent = "Edit Anime";
+    document.getElementById("animeName").value = anime.title;
+    document.getElementById("episodeCount").value = anime.episodes;
+    document.getElementById("totalEpisodes").value =
+        anime.totalEpisodes ?? "";
+
+    document.getElementById("animeStatus").value = anime.status;
+
+    updateRatingPicker();
+
+    animeDialog.showModal();
+}
+
+function closeDialog() {
+    animeDialog.close();
+    editingId = null;
+}
+
+animeForm.addEventListener("submit", event => {
+    event.preventDefault();
+
+    const title = sanitizeText(
+        document.getElementById("animeName").value
+    );
+
+    const episodesInput = document.getElementById("episodeCount").value;
+    const totalInput = document.getElementById("totalEpisodes").value;
+
+    if (!title) {
+        showToast("Please enter an anime title.");
+        return;
+    }
+
+    const episodes = safeNumber(episodesInput);
+
+    const totalEpisodes = totalInput.trim() === ""
+        ? null
+        : safeNumber(totalInput);
+
+    if (totalEpisodes !== null && totalEpisodes === 0) {
+        showToast("Total episodes must be greater than zero.");
+        return;
+    }
+
+    if (totalEpisodes !== null && episodes > totalEpisodes) {
+        showToast("Watched episodes cannot exceed total episodes.");
+        return;
+    }
+
+    const status = document.getElementById("animeStatus").value;
+
+    const anime = {
+        id: editingId || createId(),
+        title,
+        episodes,
+        totalEpisodes,
+        status,
+        rating: selectedRating,
+        createdAt: Date.now()
+    };
+
+    if (status === "Completed" &&
+        totalEpisodes !== null &&
+        episodes !== totalEpisodes) {
+        showToast("Set watched episodes to the total before completing.");
+        return;
+    }
+
+    if (editingId) {
+        const index = animeCollection.findIndex(
+            item => item.id === editingId
+        );
+
+        if (index === -1) return;
+
+        animeCollection[index] = {
+            ...anime,
+            createdAt: animeCollection[index].createdAt
+        };
+
+    } else {
+        if (animeCollection.length >= MAX_ITEMS) {
+            showToast("Maximum collection size reached.");
+            return;
+        }
+
+        animeCollection.unshift(anime);
+    }
+
+    if (saveData()) {
+        closeDialog();
+        render();
+        showToast(editingId ? "Anime updated!" : "Anime added!");
+    }
+});
+
+/* ==========================================
+   EVENT LISTENERS
+========================================== */
+
+document.getElementById("addBtn")
+    .addEventListener("click", openAddDialog);
+
+document.getElementById("closeDialog")
+    .addEventListener("click", closeDialog);
+
+document.getElementById("cancelBtn")
+    .addEventListener("click", closeDialog);
+
+document.getElementById("ratingPicker")
+    .addEventListener("click", event => {
+        const button = event.target.closest(".star-btn");
+
+        if (!button) return;
+
+        selectedRating = Number(button.dataset.rating);
+
+        updateRatingPicker();
+    });
+
+document.querySelectorAll(".tab").forEach(button => {
+    button.addEventListener("click", () => {
+        activeTab = button.dataset.status;
+
+        document.querySelectorAll(".tab").forEach(tab => {
+            const active = tab === button;
+
+            tab.classList.toggle("active", active);
+
+            tab.setAttribute(
+                "aria-selected",
+                active ? "true" : "false"
+            );
+        });
+
+        render();
+    });
+});
+
+searchInput.addEventListener("input", render);
+
+/* ==========================================
+   EXPORT DATA
+========================================== */
+
+document.getElementById("exportBtn")
+    .addEventListener("click", () => {
+        try {
+            const data = JSON.stringify(
+                animeCollection,
+                null,
+                2
+            );
+
+            const blob = new Blob(
+                [data],
+                { type: "application/json" }
+            );
+
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement("a");
+
+            link.href = url;
+            link.download = "anitrack-backup.json";
+
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+            showToast("Backup exported!");
+
+        } catch (error) {
+            console.error("Export failed:", error);
+            showToast("Could not export data.");
+        }
+    });
+
+/* ==========================================
+   IMPORT DATA
+========================================== */
+
+document.getElementById("importBtn")
+    .addEventListener("click", () => {
+        importFile.click();
+    });
+
+importFile.addEventListener("change", async () => {
+    const file = importFile.files[0];
+
+    if (!file) return;
+
+    try {
+        if (file.size > 2 * 1024 * 1024) {
+            throw new Error("File is too large.");
+        }
+
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+
+        if (!Array.isArray(parsed)) {
+            throw new Error("Invalid backup format.");
+        }
+
+        if (parsed.length > MAX_ITEMS) {
+            throw new Error("Too many anime entries.");
+        }
+
+        const imported = parsed
+            .map(validateAnime)
+            .filter(Boolean);
+
+        if (imported.length === 0 && parsed.length > 0) {
+            throw new Error("No valid anime entries found.");
+        }
+
+        const confirmed = window.confirm(
+            `Import ${imported.length} anime entries? ` +
+            "This replaces your current collection."
+        );
+
+        if (!confirmed) return;
+
+        const previous = animeCollection;
+
+        // Reassign IDs to prevent duplicate identifiers.
+        animeCollection = imported.map(item => ({
+            ...item,
+            id: createId()
+        }));
+
+        if (saveData()) {
+            render();
+            showToast("Backup imported successfully!");
+        } else {
+            animeCollection = previous;
+            render();
+        }
+
+    } catch (error) {
+        console.error("Import failed:", error);
+        showToast("Import failed: " + error.message);
+
+    } finally {
+        importFile.value = "";
+    }
+});
+
+/* ==========================================
+   INITIALIZATION
+========================================== */
+
+function initialize() {
+    animeCollection = loadData();
+
+    render();
+
+    console.log("ANITRACK initialized successfully.");
+}
+
+initialize();
+
+</script>
+</body>
+</html>
