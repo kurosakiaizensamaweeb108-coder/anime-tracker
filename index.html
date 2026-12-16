@@ -1518,3 +1518,334 @@ initialize();
 </script>
 </body>
 </html>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anime Tracker</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 20px;
+    background: #101014;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+h1 {
+    text-align: center;
+    color: #a78bfa;
+}
+
+.search {
+    display: flex;
+    gap: 8px;
+    margin: 18px 0;
+}
+
+input, button {
+    padding: 11px;
+    border: 0;
+    border-radius: 8px;
+}
+
+input {
+    flex: 1;
+    min-width: 0;
+    background: #252530;
+    color: white;
+}
+
+button {
+    background: #8b5cf6;
+    color: white;
+    cursor: pointer;
+}
+
+.tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 15px;
+}
+
+.tabs button {
+    background: #292936;
+}
+
+.tabs button.active {
+    background: #8b5cf6;
+}
+
+#results, #list {
+    display: grid;
+    gap: 12px;
+}
+
+.anime {
+    display: flex;
+    gap: 12px;
+    padding: 12px;
+    background: #1c1c25;
+    border-radius: 10px;
+}
+
+.anime img {
+    width: 85px;
+    height: 120px;
+    object-fit: cover;
+    border-radius: 6px;
+}
+
+.info {
+    flex: 1;
+    min-width: 0;
+}
+
+.info h3 {
+    margin: 0 0 8px;
+}
+
+.info p {
+    color: #aaa;
+    font-size: 13px;
+}
+
+.actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.delete {
+    background: #dc3545;
+}
+
+@media (max-width: 450px) {
+    body {
+        padding: 12px;
+    }
+
+    .anime img {
+        width: 70px;
+        height: 100px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<h1>Anime Tracker</h1>
+
+<div class="search">
+    <input
+        id="query"
+        placeholder="Search anime..."
+    >
+    <button onclick="searchAnime()">Search</button>
+</div>
+
+<div id="results"></div>
+
+<div class="tabs">
+    <button
+        class="active"
+        onclick="showTab('Watching', this)"
+    >Watching</button>
+
+    <button
+        onclick="showTab('Completed', this)"
+    >Completed</button>
+
+    <button
+        onclick="showTab('Plan to Watch', this)"
+    >Plan to Watch</button>
+</div>
+
+<div id="list"></div>
+
+<script>
+const KEY = "anitrack_jikan_v1";
+
+let animeList = JSON.parse(
+    localStorage.getItem(KEY) || "[]"
+);
+
+let currentTab = "Watching";
+
+function save() {
+    localStorage.setItem(
+        KEY,
+        JSON.stringify(animeList)
+    );
+}
+
+async function searchAnime() {
+    const query = document
+        .getElementById("query")
+        .value
+        .trim();
+
+    if (!query) return;
+
+    const results = document.getElementById("results");
+
+    results.innerHTML = "Searching...";
+
+    try {
+        const response = await fetch(
+            `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(query)}&limit=8`
+        );
+
+        const data = await response.json();
+
+        results.innerHTML = "";
+
+        data.data.forEach(anime => {
+            const card = document.createElement("div");
+
+            card.className = "anime";
+
+            card.innerHTML = `
+                <img src="${anime.images.jpg.image_url}">
+                <div class="info">
+                    <h3>${escapeHTML(anime.title)}</h3>
+                    <p>
+                        Episodes: ${anime.episodes ?? "Unknown"}
+                        <br>
+                        Score: ${anime.score ?? "N/A"}
+                    </p>
+                    <button>Add Anime</button>
+                </div>
+            `;
+
+            card.querySelector("button").onclick = () => {
+                addAnime(anime);
+            };
+
+            results.appendChild(card);
+        });
+
+    } catch {
+        results.innerHTML = "Search failed. Try again.";
+    }
+}
+
+function addAnime(anime) {
+    if (animeList.some(item => item.id === anime.mal_id)) {
+        alert("Anime already exists!");
+        return;
+    }
+
+    animeList.push({
+        id: anime.mal_id,
+        title: anime.title,
+        image: anime.images.jpg.image_url,
+        total: anime.episodes || 0,
+        watched: 0,
+        score: anime.score,
+        status: "Plan to Watch"
+    });
+
+    save();
+    render();
+}
+
+function showTab(tab, button) {
+    currentTab = tab;
+
+    document.querySelectorAll(".tabs button")
+        .forEach(btn => btn.classList.remove("active"));
+
+    button.classList.add("active");
+
+    render();
+}
+
+function render() {
+    const list = document.getElementById("list");
+
+    list.innerHTML = "";
+
+    animeList
+        .filter(anime => anime.status === currentTab)
+        .forEach(anime => {
+            const card = document.createElement("div");
+
+            card.className = "anime";
+
+            card.innerHTML = `
+                <img src="${anime.image}">
+                <div class="info">
+                    <h3>${escapeHTML(anime.title)}</h3>
+                    <p>
+                        Episodes: ${anime.watched}/${anime.total || "?"}
+                        <br>
+                        Score: ${anime.score ?? "N/A"}
+                    </p>
+                    <div class="actions">
+                        <button class="episode">+1 Ep</button>
+                        <button class="delete">Delete</button>
+                    </div>
+                </div>
+            `;
+
+            card.querySelector(".episode").onclick = () => {
+                if (
+                    anime.total &&
+                    anime.watched >= anime.total
+                ) return;
+
+                anime.watched++;
+
+                if (
+                    anime.total &&
+                    anime.watched >= anime.total
+                ) {
+                    anime.status = "Completed";
+                }
+
+                save();
+                render();
+            };
+
+            card.querySelector(".delete").onclick = () => {
+                animeList = animeList.filter(
+                    item => item.id !== anime.id
+                );
+
+                save();
+                render();
+            };
+
+            list.appendChild(card);
+        });
+}
+
+function escapeHTML(value) {
+    return String(value).replace(
+        /[&<>"']/g,
+        char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]
+    );
+}
+
+render();
+</script>
+
+</body>
+</html>
+
