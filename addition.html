@@ -1,0 +1,51 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101018">
+<title>ANITRACK</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101018;color:#eee;font:15px system-ui,sans-serif;padding:20px;max-width:900px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}h1{font-size:23px;letter-spacing:2px;color:#b99aff;margin:0}h2{font-size:17px}.muted{color:#9291a5;font-size:12px}.search{display:flex;gap:8px;margin:18px 0}.search input{flex:1;min-width:0}input,select{background:#20202c;color:white;border:1px solid #383849;border-radius:11px;padding:13px;font:inherit}button{border:0;border-radius:10px;padding:11px 14px;background:#a78bfa;color:#171020;font-weight:700;cursor:pointer;min-height:44px;touch-action:manipulation}.tabs{display:flex;gap:8px;overflow-x:auto;margin:15px 0}.tabs button{background:#20202c;color:#aaa;white-space:nowrap}.tabs button.active{background:#a78bfa;color:#171020}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}.card{display:flex;gap:12px;background:#1c1c28;padding:12px;border:1px solid #30303d;border-radius:15px;min-width:0}.poster{width:82px;height:116px;object-fit:cover;border-radius:9px;background:#30303d;flex-shrink:0}.info{min-width:0;flex:1}.title{font-weight:700;overflow-wrap:anywhere}.meta{font-size:12px;color:#aaa;margin:7px 0}.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.actions button{font-size:12px;padding:8px 10px;min-height:38px}.del{background:#492a39;color:#ff9bac}.add{background:#5dd6a0;color:#10271e}.result{margin-bottom:10px}.result .card{align-items:center}.empty{text-align:center;color:#888;padding:40px 10px}.notice{color:#b99aff;font-size:12px;min-height:20px}#results{margin-top:10px}@media(max-width:400px){body{padding:13px}.poster{width:70px;height:102px}.card{gap:9px;padding:10px}}
+</style>
+</head>
+<body>
+<header><div><h1>✦ ANITRACK</h1><div class="muted">YOUR PERSONAL ANIME ARCHIVE</div></div><div id="count" class="muted">0 anime</div></header>
+<div class="search"><input id="query" placeholder="Search any anime..." maxlength="100"><button id="searchBtn">Search</button></div>
+<div id="notice" class="notice" aria-live="polite"></div>
+<div id="results"></div>
+<h2>My Watchlist</h2>
+<div class="tabs">
+<button class="active" data-tab="Watching">Watching</button>
+<button data-tab="Completed">Completed</button>
+<button data-tab="Plan to Watch">Plan to Watch</button>
+</div>
+<div id="list" class="grid"></div>
+<script>
+"use strict";
+const KEY="anitrack_jikan_v1";
+let anime=[],tab="Watching",timer;
+const $=id=>document.getElementById(id);
+const clean=s=>String(s??"").replace(/[\u0000-\u001f\u007f]/g,"").trim().slice(0,100);
+function load(){try{let x=JSON.parse(localStorage.getItem(KEY)||"[]");return Array.isArray(x)?x.filter(a=>a&&Number.isInteger(a.id)&&typeof a.title==="string").map(a=>({...a,episodes:Math.max(0,Number(a.episodes)||0),total:a.total==null?null:Math.max(0,Number(a.total)||0)})):[]}catch(e){console.error(e);msg("Could not read saved data.");return[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(anime));return true}catch(e){console.error(e);msg("Storage unavailable or full.");return false}}
+function msg(s){$("notice").textContent=s}
+function el(tag,cls,text){let n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
+function button(text,cls,fn){let b=el("button",cls,text);b.onclick=fn;return b}
+function card(a,search=false){
+let c=el("div","card"),img=el("img","poster");img.alt="Anime poster";img.loading="lazy";img.src=a.image||"";img.onerror=()=>{img.removeAttribute("src");img.alt="Poster unavailable"};
+let info=el("div","info");info.append(el("div","title",a.title),el("div","meta",`Episodes: ${a.total??"Unknown"} · Score: ${a.score??"N/A"}`));
+if(!search){info.append(el("div","meta",`${a.episodes} watched · ${a.status}`));let actions=el("div","actions");actions.append(button("+1 Ep","",()=>{if(a.total&&a.episodes>=a.total)return msg("All episodes watched!");a.episodes++;if(a.total&&a.episodes>=a.total)a.status="Completed";save();render()}),button("Delete","del",()=>{anime=anime.filter(x=>x.id!==a.id);save();render()}));info.append(actions)}
+else info.append(button("+ Add","add",()=>{if(anime.some(x=>x.id===a.id))return msg("Already in your list.");anime.unshift({...a,episodes:0,status:"Plan to Watch"});save();render();msg("Added to your watchlist!")}));
+c.append(img,info);return c
+}
+function render(){ $("list").replaceChildren();let data=anime.filter(a=>a.status===tab);$("count").textContent=anime.length+" anime";if(!data.length){$("list").append(el("div","empty","Nothing here yet. Search and add anime!"));return}data.forEach(a=>$("list").append(card(a)))}
+async function search(){let q=clean($("query").value);if(!q)return msg("Enter an anime title.");$("results").replaceChildren();msg("Searching Jikan…");$("searchBtn").disabled=true;try{let r=await fetch("https://api.jikan.moe/v4/anime?q="+encodeURIComponent(q)+"&limit=8");if(!r.ok)throw Error("API error "+r.status);let d=await r.json();if(!d.data?.length){msg("No anime found.");return}msg("Search results");d.data.forEach(x=>{let a={id:x.mal_id,title:clean(x.title),image:x.images?.jpg?.image_url||"",total:x.episodes??null,score:x.score??"N/A"};$("results").append(el("div","result")).lastChild.append(card(a,true))})}catch(e){console.error(e);msg("Search failed. Check internet or try again later.")}finally{$("searchBtn").disabled=false}}
+$("searchBtn").onclick=search;
+$("query").addEventListener("keydown",e=>{if(e.key==="Enter")search()});
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));render()});
+anime=load();render();
+</script>
+</body>
+</html>
