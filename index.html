@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Anime Diary & Archive</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; max-width: 850px; margin: 0 auto; padding: 20px; }
+    h1, h2 { margin-top: 0; }
+    .card { background: #1e293b; padding: 18px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #334155; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    input, textarea, select {
+      background: #0f172a; color: #fff; border: 1px solid #475569;
+      padding: 10px 12px; border-radius: 8px; font-size: 14px;
+    }
+    input[type="text"], textarea { flex: 1; min-width: 200px; }
+    button {
+      background: #3b82f6; color: white; border: none; padding: 10px 16px;
+      border-radius: 8px; cursor: pointer; font-weight: 600;
+    }
+    button:hover { background: #2563eb; }
+    .delete-btn { background: #ef4444; padding: 6px 10px; font-size: 12px; margin-top: 8px; }
+    .delete-btn:hover { background: #dc2626; }
+
+    /* Jikan Search Results Grid */
+    .search-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 12px; margin-top: 14px;
+    }
+    .search-item {
+      background: #0f172a; border: 1px solid #334155; border-radius: 8px;
+      padding: 8px; text-align: center; cursor: pointer; transition: transform 0.15s;
+    }
+    .search-item:hover { transform: translateY(-3px); border-color: #3b82f6; }
+    .search-item img { width: 100%; height: 155px; object-fit: cover; border-radius: 6px; }
+    .search-item p { font-size: 12px; margin: 6px 0 0; line-height: 1.3; }
+
+    /* Saved Diary Entries */
+    .diary-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+    .diary-card {
+      background: #1e293b; border: 1px solid #334155; border-radius: 12px;
+      padding: 12px; display: flex; gap: 12px; align-items: flex-start;
+    }
+    .diary-card img { width: 80px; height: 115px; object-fit: cover; border-radius: 8px; background: #0f172a; flex-shrink: 0; }
+    .badge { background: #f59e0b; color: #000; font-weight: bold; padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+    .note { font-size: 13px; color: #cbd5e1; margin: 8px 0 0; }
+  </style>
+</head>
+<body>
+
+  <h1>My Anime Archive</h1>
+
+  <!-- STEP 1: Search Jikan API for Title & Poster -->
+  <div class="card">
+    <h2>1. Find Anime & Poster</h2>
+    <div class="row">
+      <input type="text" id="jikanQuery" placeholder="Search anime (e.g. Death Note, Frieren)..." />
+      <button type="button" id="searchBtn">Search Jikan</button>
+    </div>
+    <div id="searchStatus" style="font-size: 13px; color: #94a3b8; margin-top: 8px;"></div>
+    <div id="searchResults" class="search-grid"></div>
+  </div>
+
+  <!-- STEP 2: Rate & Save to Diary -->
+  <div class="card">
+    <h2>2. Log & Rate Entry</h2>
+    <div class="row" style="margin-bottom: 10px;">
+      <input type="text" id="animeTitle" placeholder="Anime Title (auto-fills when clicked above)" />
+      <select id="animeRating">
+        <option value="10">10 / 10 - Masterpiece</option>
+        <option value="9">9 / 10 - Great</option>
+        <option value="8" selected>8 / 10 - Very Good</option>
+        <option value="7">7 / 10 - Good</option>
+        <option value="6">6 / 10 - Fine</option>
+        <option value="5">5 / 10 - Average</option>
+        <option value="4">4 / 10 - Below Average</option>
+      </select>
+    </div>
+    <div class="row">
+      <textarea id="animeNotes" rows="2" placeholder="Write your thoughts or review..."></textarea>
+      <button type="button" id="saveBtn">Save to Archive</button>
+    </div>
+  </div>
+
+  <!-- STEP 3: Filter & View Saved Archive -->
+  <div class="card">
+    <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 14px;">
+      <h2 style="margin: 0;">Saved Entries (<span id="entryCount">0</span>)</h2>
+      <input type="text" id="archiveFilter" placeholder="Filter saved anime..." style="max-width: 240px;" />
+    </div>
+    <div id="diaryList" class="diary-list"></div>
+  </div>
+
+  <script>
+    const JIKAN_BASE = "https://jikan.moe";
+    let selectedPoster = "";
+    let entries = JSON.parse(localStorage.getItem("animeArchive") || "[]");
+
+    const jikanQuery = document.getElementById("jikanQuery");
+    const searchBtn = document.getElementById("searchBtn");
+    const searchResults = document.getElementById("searchResults");
+    const searchStatus = document.getElementById("searchStatus");
+
+    const animeTitle = document.getElementById("animeTitle");
+    const animeRating = document.getElementById("animeRating");
+    const animeNotes = document.getElementById("animeNotes");
+    const saveBtn = document.getElementById("saveBtn");
+
+    const archiveFilter = document.getElementById("archiveFilter");
+    const diaryList = document.getElementById("diaryList");
+    const entryCount = document.getElementById("entryCount");
+
+    // 1. Fetch anime from Jikan v4 API
+    async function searchJikan() {
+      const q = jikanQuery.value.trim();
+      if (!q) return;
+
+      searchStatus.textContent = "Searching Jikan...";
+      searchResults.innerHTML = "";
+
+      try {
+        const response = await fetch(`${JIKAN_BASE}?q=${encodeURIComponent(q)}&limit=6`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const json = await response.json();
+
+        if (!json.data || json.data.length === 0) {
+          searchStatus.textContent = "No results found.";
+          return;
+        }
+
+        searchStatus.textContent = "Click a poster to select it:";
+        searchResults.innerHTML = json.data.map(anime => {
+          const safeTitle = anime.title.replace(/'/g, "\\'").replace(/"/g, "&quot;");
+          const poster = anime.images?.jpg?.image_url || "";
+          return `
+            <div class="search-item" onclick="selectAnime('${safeTitle}', '${poster}')">
+              <img src="${poster}" alt="${safeTitle}" />
+              <p>${anime.title}</p>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        searchStatus.textContent = "Error fetching from Jikan. Wait 2 seconds and try again.";
+        console.error(err);
+      }
+    }
+
+    // 2. Fill form when a poster is clicked
+    window.selectAnime = function(title, poster) {
+      animeTitle.value = title;
+      selectedPoster = poster;
+      searchStatus.textContent = `Selected: "${title}" — now add your rating and click Save!`;
+      searchResults.innerHTML = "";
+    };
+
+    // 3. Save entry to localStorage
+    function saveEntry() {
+      const title = animeTitle.value.trim();
+      if (!title) {
+        alert("Please enter or select an anime title first!");
+        return;
+      }
+
+      entries.unshift({
+        id: Date.now(),
+        title,
+        rating: animeRating.value,
+        notes: animeNotes.value.trim(),
+        poster: selectedPoster || "https://placeholder.com"
+      });
+
+      localStorage.setItem("animeArchive", JSON.stringify(entries));
+      animeTitle.value = "";
+      animeNotes.value = "";
+      selectedPoster = "";
+      searchStatus.textContent = "";
+      renderEntries();
+    }
+
+    // 4. Delete entry
+    window.deleteEntry = function(id) {
+      entries = entries.filter(item => item.id !== id);
+      localStorage.setItem("animeArchive", JSON.stringify(entries));
+      renderEntries();
+    };
+
+    // 5. Render saved diary entries
+    function renderEntries() {
+      const filterText = archiveFilter.value.toLowerCase();
+      const filtered = entries.filter(e =>
+        e.title.toLowerCase().includes(filterText) ||
+        e.notes.toLowerCase().includes(filterText)
+      );
+
+      entryCount.textContent = entries.length;
+      diaryList.innerHTML = filtered.map(entry => `
+        <div class="diary-card">
+          <img src="${entry.poster}" alt="${entry.title}" />
+          <div>
+            <strong>${entry.title}</strong>
+            <div style="margin-top: 4px;"><span class="badge">${entry.rating} / 10</span></div>
+            ${entry.notes ? `<p class="note">${entry.notes}</p>` : ""}
+            <button class="delete-btn" onclick="deleteEntry(${entry.id})">Delete</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    searchBtn.addEventListener("click", searchJikan);
+    jikanQuery.addEventListener("keypress", (e) => {
+      if (e.key === "Enter") searchJikan();
+    });
+    saveBtn.addEventListener("click", saveEntry);
+    archiveFilter.addEventListener("input", renderEntries);
+
+    renderEntries();
+  </script>
+
+</body>
+</html>
+
